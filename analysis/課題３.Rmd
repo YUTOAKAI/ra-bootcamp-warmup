@@ -1,0 +1,114 @@
+---
+title: "RA3"
+output: html_document
+date: "2025-08-18"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+summary(cars)
+```
+
+## RA3
+library(tidyverse)
+library(readxl)
+library(here)
+
+# -------------------------------
+# 1. データ読み込みと前処理
+read_and_clean_population <- function(file_path) {
+  read_csv(file_path) |> 
+    # 都道府県名と市町村名を分割
+    separate(municipality_name, into = c("prefecture_name_copy", "municipality_name"), sep = "-") |> 
+    select(-prefecture_name_copy) |> 
+    # 年を数値化
+    mutate(year = as.numeric(str_remove(year, "year_"))) |> 
+    # municipality_id の末尾1文字削除
+    mutate(municipality_id = str_sub(municipality_id, end = -2)) |> 
+    # 市町村名の不正値を NA に
+    mutate(across(municipality_name, ~na_if(., c("-", "\u001f")))) |> 
+    drop_na(municipality_name) |> 
+    # 数値列を numeric に変換（市町村名・都道府県名を除く）
+    mutate(across(-c(prefecture_name, municipality_name), as.numeric))
+}
+
+df_pop_raw <- read_and_clean_population(here("assignment23_data", "raw", "population_raw.csv"))
+
+# -------------------------------
+# 2. 2020年市町村IDリスト作成
+# -------------------------------
+get_2020_municipality_ids <- function(file_path) {
+  adjust_df <- read_xlsx(file_path)
+  df_2020 <- adjust_df |> distinct(id_muni2020) |> rename(municipality_id = id_muni2020)
+  list_2020_id <- df_2020 |> pull(municipality_id)
+  list(2020_ids = list_2020_id, adjust_df = adjust_df)
+}
+
+id_info <- get_2020_municipality_ids(here("assignment23_data", "raw", "municipality_converter_jp.xlsx"))
+list_2020_id <- id_info$`2020_ids`
+adjust_df <- id_info$adjust_df
+
+# -------------------------------
+# 3. 2020年市町村名と都道府県名取得
+# -------------------------------
+df_name_id <- df_pop_raw |> 
+  filter(year == 2020, municipality_id %in% list_2020_id) |> 
+  distinct(municipality_id, municipality_name, prefecture_name)
+
+# -------------------------------
+# 4. 市町村IDごとの集計関数
+# -------------------------------
+aggregate_municipality_data <- function(target_id, df_pop_raw, adjust_df) {
+  
+  # 過去IDリストを取得
+  past_ids <- adjust_df |> 
+    filter(id_muni2020 == target_id) |> 
+    select(seq(2, 10)) |> 
+    pivot_longer(cols = everything(), names_to = "year", values_to = "id") |> 
+    drop_na() |> 
+    distinct(id) |> pull()
+  
+  # 対応するデータ抽出
+  df_subset <- df_pop_raw |> filter(municipality_id %in% past_ids) |> 
+    mutate(municipality_id = as.character(municipality_id))
+  
+  # 2020年の市町村名・都道府県名
+  city_info <- df_name_id |> filter(municipality_id == target_id)
+  
+  # 集計対象の列
+  sum_vars <- c("male", "female", "total", "household",
+                "moving_in", "birth", "increase_total", "moving_out",
+                "mortality", "decrease_total", "change", "natural", "social")
+  
+  # 年ごとに合計集計
+  df_agg <- df_subset |> 
+    reframe(across(any_of(sum_vars), ~sum(., na.rm = TRUE)), .by = year) |> 
+    mutate(
+      municipality_id = target_id,
+      municipality_name = city_info$municipality_name,
+      prefecture_name = city_info$prefecture_name
+    )
+  
+  return(df_agg)
+}
+
+# -------------------------------
+# 5. 全国の市町村データを集計
+# -------------------------------
+df_pop_list <- map(list_2020_id, aggregate_municipality_data, df_pop_raw = df_pop_raw, adjust_df = adjust_df)
+df_population_adjusted <- bind_rows(df_pop_list) |> 
+  select(municipality_id, municipality_name, prefecture_name, year, everything())
+
+# -------------------------------
+# 6. 必要に応じてCSV出力
+# -------------------------------
+# write_csv(df_population_adjusted, here("assignment23_data", "raw", "output", "population_adjusted.csv"))
