@@ -1,0 +1,183 @@
+---
+title: "RA Task 2"
+output: html_document
+date: "2025-08-18"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{r cars}
+summary(cars)
+```
+
+## Including Plots
+
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+
+#Problem 1: NA Handling
+#以下のコードは、col1 に NAが 含まれているかどうかを⽰すダミー変数を作ろうとしています。出⼒を確認し、意図通りの動作をするように mutate()の 部分を 修正してください.
+
+df <- tibble(
+ col1 = sample(c(NA, 1), size = 100, replace = TRUE)
+ ) |>
+ mutate(
+ is_na = if_else(col1 == NA, TRUE, FALSE)
+ )
+ 
+#修正案
+df <- tibble(
+ col1 = sample(c(NA,1), size = 100, replace = TRUE)
+) |>
+ mutate(
+ is_na = if_else(is.na(col1),TRUE,FALSE)
+)
+
+#Problem 2 Column Selection and Package Compatibility
+#次のコードは、CSVファイルを読み込み、「name」を含む列を選択しようとしています。 このコードはすべての環境で動作しない可能性があります。 このコードをそのまま動かすためには、どのようにすれば良いでしょうか？
+
+df_population <- readr::read_csv(here::here("assignment23_data", "raw","population_ps2.csv"))
+ list_vars <- dplyr::select_vars(vars = names(df_population), contains("name"))
+ df_population %>%
+ select(list_vars)
+ 
+#修正案
+df_population <- readr::read_csv(here::here("assignment23_data","raw","population_ps2.csv"))
+ df_population %>% select(contains("name"))
+
+#list_varsを介さずに直接nameが含まれる列を選択するように書き換えました。 
+
+#Plobrem3 Log Transportration
+#以下のコードは、⼈⼝の変化率を計算し、log-log回帰を実⾏しています。 しかし、以下のコードでは意図した結果が得られない可能性があります。 どこに問題があるかを確認し、正しく動作するように修正してください。
+
+df_population <- readr::read_csv(here::here("assignment23_data", "raw","population_ps2.csv"))
+ df_lm <- df_population |>
+ arrange(city_name, year) |>
+ mutate(
+ change_rate = (log(population) - dplyr::lag(log(population), n = 20)),
+ .by = city_id
+ ) |> 
+dplyr::filter(year == 2015)
+ lm(log(change_rate) ~ log(population), data = df_lm)
+
+#修正案
+df_population <- readr::read_csv(here::here("assignment23_data", "raw","population_ps2.csv"))
+ df_lm <- df_population |>
+ arrange(city_name, year) |>
+ mutate(
+ change_rate = (log(population) - dplyr::lag(log(population), n = 20)),
+ .by = city_id
+ ) |> 
+dplyr::filter(year == 2015)
+ lm(change_rate) ~ log(population), data = df_lm)
+#change_rateを作成する際に、すでに対数の差をとったものであるため、最後の回帰の際にchange_rateにlogをつける必要はないと判断しました。
+
+#Problem 4: Reusable ggplot Code
+#異なる変数の組み合わせで複数の散布図を作成したいとします。 以下のコードは繰り返しが多くなっています。 列名を引数として受け取れるような関数を作成し、コードの重複を減らしてください。
+
+set.seed(111)
+ df <- tibble(
+ col_1 = seq(1, 10),
+ col_2 = seq(11, 20) + rnorm(n = 10, 0, 1),
+ col_3 = seq(30, 21) + rnorm(n = 10, 0, 1),
+ )
+ plot_col_12 <- ggplot(df, aes(x = col_1, y = col_2)) +
+ geom_point() +
+ theme_minimal()
+ plot_col_13 <- ggplot(df, aes(x = col_1, y = col_3)) +
+ geom_point() +
+ theme_minimal()
+ plot_col_23 <- ggplot(df, aes(x = col_2, y = col_3)) +
+geom_point() +
+ theme_minimal()
+ 
+ 
+#修正案
+ plot_scatter <- function(data, x, y) {
+  ggplot(data, aes(x = .data[[x]], y = .data[[y]])) +
+    geom_point() +
+    theme_minimal()
+}
+plot_col_12 <- plot_scatter(df, "col_1", "col_2")
+plot_col_13 <- plot_scatter(df, "col_1", "col_3")
+plot_col_23 <- plot_scatter(df, "col_2", "col_3")
+# plot_scatter散布図の引用関数の作成を行いました。
+
+#Problem 5: Dynamic Column Naming in mutate()
+#以下の関数は、指定された名前で新しい列を作成しようとしていますが、正しく動作しません。 ユーザーが与えた”⽂字”(⽂字列とは限らない)を列名として使⽤できるよう、関数を修正してください。
+
+df <- tibble(
+ a = seq(1, 10)
+ )
+ add_column <- function(df, is_name) {
+ df <- df |>
+ mutate(
+ is_name = if_else(a > 5, TRUE, FALSE)
+ )
+ return(df)
+ }
+ add_column(df, "higher") |>
+ dplyr::filter(higher == TRUE)
+
+#Problem 6: Simplifying Model Code with Formula Generation
+#複数の線形モデルを作成したいとします。 以下の関数は同じようなコードが繰り返されています。 より柔軟で簡潔な書き⽅に修正してください。（新しい変数を追加したい場合も考えてみましょう。）
+set.seed(111)
+ df <- tibble(
+ y = seq(101, 200),
+ x_1 = seq(1, 100) + rnorm(n = 100, 0, 1),
+ x_2 = sample(c(0,1), 100, replace = TRUE),
+ x_3 = seq(50, 149) + rnorm(n = 100, 0, 1)
+ )
+ linear_models <- function() {
+ model_1 <- lm_robust(y ~ x_1)
+ model_2 <- lm_robust(y ~ x_1 + x_2)
+ model_3 <- lm_robust(y ~ x_2)
+ model_4 <- lm_robust(y ~ x_1 + x_2 + x_3)
+ list_output <- list(
+ model_1 = model_1,
+ model_2 = model_2,
+ model_3 = model_3,
+ model_4 = model_4
+ )
+ }
+ return(list_output)
+ 
+#修正案
+library(tibble)
+library(estimatr)  # lm_robust のため
+
+set.seed(111)
+df <- tibble(
+  y = seq(101, 200),
+  x_1 = seq(1, 100) + rnorm(n = 100, 0, 1),
+  x_2 = sample(c(0,1), 100, replace = TRUE),
+  x_3 = seq(50, 149) + rnorm(n = 100, 0, 1)
+)
+
+linear_models <- function(df, response = "y", predictors_list = list(
+  c("x_1"),
+  c("x_1", "x_2"),
+  c("x_2"),
+  c("x_1", "x_2", "x_3")
+)) {
+  # 各モデル式を生成して lm_robust を適用
+  models <- lapply(predictors_list, function(preds) {
+    formula_text <- paste(response, "~", paste(preds, collapse = " + "))
+    formula_obj <- as.formula(formula_text)
+    lm_robust(formula_obj, data = df)
+  })
+  
+  # リスト名を model_1, model_2, ... にする
+  names(models) <- paste0("model_", seq_along(models))
+  
+  return(models)
+}
+#ここの部分はよくわからずAIの出力を書きました。
